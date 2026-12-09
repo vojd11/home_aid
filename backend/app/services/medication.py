@@ -4,6 +4,7 @@ from sqlalchemy import select, and_, func, desc, insert, delete
 from sqlalchemy.orm import selectinload
 from fastapi import HTTPException, status
 from datetime import datetime
+from urllib.parse import quote
 import re
 
 from app.models.medication import Medication, medication_tags
@@ -13,9 +14,18 @@ from app.schemas.medication import (
     MedicationCreate,
     MedicationUpdate,
     MedicationResponse,
-    MedicationList
+    MedicationList,
+    http_link
 )
 from app.tasks.external_links import resolve_medication_links
+
+
+def tabletki_search_link(name: str) -> Optional[str]:
+    """Search link on tabletki.ua for a medication name; None if the name is too long for a URL"""
+    try:
+        return http_link(f"https://tabletki.ua/uk/search/{quote(name)}")
+    except ValueError:
+        return None
 
 
 class MedicationService:
@@ -160,11 +170,11 @@ class MedicationService:
 
         # Generate Tabletki link if not provided and we have a medication name
         if not medication_data.tabletki_link and medication_data.name:
-            from urllib.parse import quote
-            tabletki_url = f"https://tabletki.ua/uk/search/{quote(medication_data.name)}"
-            medication.tabletki_link = tabletki_url
-            await self.db.commit()
-            await self.db.refresh(medication)
+            tabletki_url = tabletki_search_link(medication_data.name)
+            if tabletki_url:
+                medication.tabletki_link = tabletki_url
+                await self.db.commit()
+                await self.db.refresh(medication)
 
         # Trigger background link resolution for additional sources (if not already provided)
         if not (medication_data.drlz_link and medication_data.tabletki_link):
