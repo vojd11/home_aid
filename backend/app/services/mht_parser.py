@@ -24,6 +24,9 @@ TRUSTED_INSTRUCTION_HOSTS = frozenset({
     "www.tabletki.ua",
 })
 
+# The registry answers its http:// links with a redirect to https://
+MAX_REDIRECTS = 3
+
 
 class UntrustedURLError(ValueError):
     """The URL is not a plain http(s) URL on a trusted instruction host."""
@@ -65,15 +68,27 @@ class MHTParser:
         self.transport: Optional[httpx.AsyncBaseTransport] = None
 
     async def _download(self, url: Union[str, httpx.URL]) -> bytes:
-        """Download a file from a trusted host. Redirects are not followed."""
+        """
+        Download a file from a trusted host.
+
+        Redirects are followed by hand so that every hop passes the same
+        check as the first URL; httpx must never follow them on its own.
+        """
         target = trusted_instruction_url(url)
 
         async with httpx.AsyncClient(
             timeout=self.timeout, follow_redirects=False, transport=self.transport
         ) as client:
-            response = await client.get(target)
-            response.raise_for_status()
-            return response.content
+            for _ in range(MAX_REDIRECTS + 1):
+                response = await client.get(target)
+                if response.next_request is None:
+                    response.raise_for_status()
+                    return response.content
+                target = trusted_instruction_url(response.next_request.url)
+
+        raise httpx.TooManyRedirects(
+            f"More than {MAX_REDIRECTS} redirects", request=response.request
+        )
     
     def _decode_unicode_text(self, text: str) -> str:
         """
