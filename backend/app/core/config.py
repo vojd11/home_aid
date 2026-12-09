@@ -1,17 +1,33 @@
 from typing import List, Optional
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
 import os
+
+# The placeholder in backend/.env.example. Tokens signed with a published key
+# can be forged by anyone, so the app does not start with it.
+EXAMPLE_SECRET_KEY = "your-secret-key-change-in-production"
 
 
 class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
-    SECRET_KEY: str = "your-secret-key-change-in-production"
+    # No usable default: it must come from the environment or backend/.env
+    SECRET_KEY: str = Field(default="", validate_default=True)
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 525600 # 1 year
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     LOG_LEVEL: str = "INFO"
     
+    @field_validator("SECRET_KEY")
+    @classmethod
+    def reject_missing_or_example_secret_key(cls, v: str) -> str:
+        if not v.strip() or v.strip() == EXAMPLE_SECRET_KEY:
+            raise ValueError(
+                "SECRET_KEY is not set or is still the example value. "
+                "Set it to a random value in backend/.env or the environment, "
+                "for example the output of `openssl rand -hex 32`."
+            )
+        return v
+
     # Database
     POSTGRES_SERVER: str = "hate.local"
     POSTGRES_USER: str = "postgres"

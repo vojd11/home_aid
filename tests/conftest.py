@@ -14,6 +14,9 @@ from sqlalchemy.orm import sessionmaker
 # Add backend to Python path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'backend'))
 
+# The app refuses to start without a SECRET_KEY; tests use a throwaway one
+os.environ.setdefault("SECRET_KEY", "test-only-secret-key-never-used-outside-tests")
+
 from app.main import app
 from app.core.config import settings
 from app.db.database import get_db

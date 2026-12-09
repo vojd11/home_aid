@@ -90,6 +90,10 @@ jobs:
       - name: Build images
         run: docker compose build backend frontend
 
+      # The backend and the worker refuse to start without a real SECRET_KEY
+      - name: Create backend/.env
+        run: printf 'SECRET_KEY=%s\n' "$(openssl rand -hex 32)" > backend/.env
+
       # Run the backend the way docker-compose.yml does: bind-mounted source,
       # Postgres, Redis and the Celery worker
       - name: Start backend services

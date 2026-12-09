@@ -16,10 +16,33 @@ if ! command -v docker-compose &> /dev/null; then
     exit 1
 fi
 
-# Create .env file if it doesn't exist
+# The placeholder in backend/.env.example. The backend refuses to start with it.
+EXAMPLE_SECRET_KEY="your-secret-key-change-in-production"
+
+generate_secret_key() {
+    if command -v openssl &> /dev/null; then
+        openssl rand -hex 32
+    else
+        python3 -c 'import secrets; print(secrets.token_hex(32))'
+    fi
+}
+
+# Create .env file if it doesn't exist, with a random SECRET_KEY
 if [ ! -f backend/.env ]; then
     echo "📝 Creating backend environment file..."
-    cp backend/.env.example backend/.env
+    secret_key=$(generate_secret_key)
+    if [ -z "$secret_key" ]; then
+        echo "❌ Could not generate a SECRET_KEY (openssl or python3 is needed)."
+        exit 1
+    fi
+    sed "s|^SECRET_KEY=.*|SECRET_KEY=${secret_key}|" backend/.env.example > backend/.env
+    # In case the example file has no SECRET_KEY line to replace
+    grep -q "^SECRET_KEY=${secret_key}\$" backend/.env || echo "SECRET_KEY=${secret_key}" >> backend/.env
+elif grep -q "^SECRET_KEY=${EXAMPLE_SECRET_KEY}[[:space:]]*\$" backend/.env; then
+    echo "❌ backend/.env still has the example SECRET_KEY, and the backend will not start with it."
+    echo "   Replace the value with a random one, for example the output of: openssl rand -hex 32"
+    echo "   Everyone has to sign in again after the key changes."
+    exit 1
 fi
 
 # Create PostgreSQL initialization script
