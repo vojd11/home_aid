@@ -30,6 +30,7 @@ interface CreateHouseholdDialogProps {
   onClose: () => void
 }
 
+// Dialog for creating a household; the creator becomes its owner
 export default function CreateHouseholdDialog({ isOpen, onClose }: CreateHouseholdDialogProps) {
   const queryClient = useQueryClient()
 

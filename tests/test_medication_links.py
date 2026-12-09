@@ -69,12 +69,14 @@ NOW = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
 @pytest.mark.parametrize("field", LINK_FIELDS)
 @pytest.mark.parametrize("value", NOT_LINKS + [123, ["https://tabletki.ua/"]])
 def test_create_refuses_a_value_that_is_not_an_http_link(field, value):
+    """Create refuses a non-http(s) value in any link field and names that field."""
     with pytest.raises(ValidationError) as error:
         MedicationCreate(name="Paracetamol", **{field: value})
     assert [issue["loc"] for issue in error.value.errors()] == [(field,)]
 
 
 def test_create_accepts_registry_and_tabletki_links():
+    """Create accepts registry and tabletki.ua links and keeps them unchanged."""
     medication = MedicationCreate(
         name="Paracetamol",
         drlz_link=REGISTRY_PAGE_URL,
@@ -87,6 +89,7 @@ def test_create_accepts_registry_and_tabletki_links():
 
 
 def test_create_needs_no_links():
+    """Create works without links; all three fields stay None."""
     medication = MedicationCreate(name="Paracetamol", drlz_link=None)
     assert [getattr(medication, field) for field in LINK_FIELDS] == [None, None, None]
 
@@ -102,18 +105,21 @@ def test_create_needs_no_links():
     ],
 )
 def test_create_keeps_the_link_in_its_normalised_form(field, sent, kept):
+    """Create stores the normalised URL, whatever form the request used."""
     # What is stored must start with the scheme, whatever the request looked like
     assert getattr(MedicationCreate(name="Paracetamol", **{field: sent}), field) == kept
 
 
 @pytest.mark.parametrize("url", NOT_REGISTRY_URLS)
 def test_create_refuses_an_instruction_link_outside_the_registry(url):
+    """Create refuses an instruction link whose host is not a registry host."""
     with pytest.raises(ValidationError) as error:
         MedicationCreate(name="Paracetamol", drlz_instruction_link=url)
     assert [issue["loc"] for issue in error.value.errors()] == [("drlz_instruction_link",)]
 
 
 def test_the_other_links_may_point_to_any_http_host():
+    """The page link and the search link may point to any http(s) host."""
     medication = MedicationCreate(
         name="Paracetamol",
         drlz_link="https://example.org/page",
@@ -126,6 +132,7 @@ def test_the_other_links_may_point_to_any_http_host():
 # --- Update -----------------------------------------------------------------
 
 def test_update_does_not_take_links():
+    """An update ignores the link fields; only the other fields are applied."""
     update = MedicationUpdate(
         notes="after meals", **{field: "javascript:alert(1)" for field in LINK_FIELDS}
     )
@@ -135,21 +142,25 @@ def test_update_does_not_take_links():
 # --- Generated tabletki.ua link ---------------------------------------------
 
 def test_generated_search_link():
+    """The generated search link is the tabletki.ua search URL for the name."""
     assert tabletki_search_link("Парацетамол 500") == TABLETKI_URL
 
 
 @pytest.mark.parametrize("name", ["javascript:alert(1)", "//example.org", "../../x", "a b/c?d#e"])
 def test_generated_search_link_stays_on_tabletki(name):
+    """A name that looks like a URL or a path cannot move the link off tabletki.ua."""
     assert tabletki_search_link(name).startswith("https://tabletki.ua/")
 
 
 def test_no_search_link_for_a_name_too_long_for_a_url():
+    """A name too long for a URL gets no search link."""
     assert tabletki_search_link("Я" * 400) is None
 
 
 # --- Answers ----------------------------------------------------------------
 
 def _response(**links) -> MedicationResponse:
+    """Build a medication answer with the given link values."""
     return MedicationResponse(
         id=7,
         household_id=1,
@@ -166,6 +177,7 @@ def _response(**links) -> MedicationResponse:
 @pytest.mark.parametrize("field", LINK_FIELDS)
 @pytest.mark.parametrize("value", NOT_LINKS)
 def test_answer_has_null_for_a_stored_value_that_is_not_a_link(field, value):
+    """A stored non-link is answered as null; the rest of the answer is intact."""
     response = _response(**{field: value})
     assert getattr(response, field) is None
     assert (response.id, response.name, response.quantity) == (7, "Paracetamol", 3)
@@ -173,10 +185,12 @@ def test_answer_has_null_for_a_stored_value_that_is_not_a_link(field, value):
 
 @pytest.mark.parametrize("url", NOT_REGISTRY_URLS)
 def test_answer_has_null_for_a_stored_instruction_link_outside_the_registry(url):
+    """A stored instruction link outside the registry is answered as null."""
     assert _response(drlz_instruction_link=url).drlz_instruction_link is None
 
 
 def test_answer_keeps_valid_links():
+    """Valid stored links are answered unchanged."""
     response = _response(
         drlz_link=REGISTRY_PAGE_URL,
         drlz_instruction_link=REGISTRY_URL,
@@ -191,15 +205,19 @@ def test_answer_keeps_valid_links():
 
 class _Result:
     def __init__(self, value):
+        """Hold the value the query should return."""
         self._value = value
 
     def scalars(self):
+        """Return self, as a SQLAlchemy result does before `.all()`."""
         return self
 
     def all(self):
+        """Return the held rows."""
         return self._value
 
     def scalar(self):
+        """Return the held single value."""
         return self._value
 
 
@@ -211,13 +229,16 @@ class _ListDb:
     """
 
     def __init__(self, medications):
+        """Queue the answers in the order the service asks for them."""
         self._answers = [medications, *([] for _ in medications), len(medications)]
 
     async def execute(self, query):
+        """Answer the next query with the next queued value."""
         return _Result(self._answers.pop(0))
 
 
 def _row(medication_id: int, **links) -> SimpleNamespace:
+    """Build a stored medication row with the given link values."""
     row = SimpleNamespace(
         id=medication_id,
         household_id=1,
@@ -240,6 +261,7 @@ def _row(medication_id: int, **links) -> SimpleNamespace:
 
 @pytest.mark.asyncio
 async def test_list_survives_a_stored_value_that_is_not_a_link():
+    """Listing answers null for a bad stored link and leaves the stored value unchanged."""
     rows = [
         _row(1, drlz_link="javascript:alert(1)", tabletki_link=TABLETKI_URL),
         _row(2, drlz_instruction_link=REGISTRY_URL),
@@ -263,9 +285,11 @@ async def client(monkeypatch):
     created = []
 
     async def allow(self, *args, **kwargs):
+        """Grant household access to every request."""
         return True
 
     async def create(self, household_id, medication_data, created_by):
+        """Record what reached the service and return a canned answer."""
         created.append(medication_data)
         return _response()
 
@@ -285,6 +309,7 @@ async def client(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("field", LINK_FIELDS)
 async def test_create_endpoint_answers_422_before_anything_is_stored(client, field):
+    """The endpoint answers 422 for a bad link, names the field and stores nothing."""
     response = await client.post(
         "/api/v1/households/1/medications",
         json={"name": "Paracetamol", field: "javascript:alert(1)"},
@@ -296,6 +321,7 @@ async def test_create_endpoint_answers_422_before_anything_is_stored(client, fie
 
 @pytest.mark.asyncio
 async def test_create_endpoint_passes_valid_links_on(client):
+    """The endpoint passes valid links through to the service."""
     response = await client.post(
         "/api/v1/households/1/medications",
         json={

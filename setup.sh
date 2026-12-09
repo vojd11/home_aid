@@ -19,6 +19,7 @@ fi
 # The placeholder in backend/.env.example. The backend refuses to start with it.
 EXAMPLE_SECRET_KEY="your-secret-key-change-in-production"
 
+# Print a random 64-character hex key (openssl, or Python where openssl is missing)
 generate_secret_key() {
     if command -v openssl &> /dev/null; then
         openssl rand -hex 32

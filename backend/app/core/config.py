@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     @field_validator("SECRET_KEY")
     @classmethod
     def reject_missing_or_example_secret_key(cls, v: str) -> str:
+        """Refuse to start when SECRET_KEY is empty or still the example value."""
         if not v.strip() or v.strip() == EXAMPLE_SECRET_KEY:
             raise ValueError(
                 "SECRET_KEY is not set or is still the example value. "

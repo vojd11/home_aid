@@ -57,6 +57,7 @@ def _or_null(check: Callable[[Any], str]) -> Callable[[Any, ValidationInfo], Opt
     """Make a validator that answers null where the check refuses a stored value."""
 
     def validate(value: Any, info: ValidationInfo) -> Optional[str]:
+        """Return the checked link, or None with a logged warning when the stored value fails the check."""
         if value is None:
             return None
         try:

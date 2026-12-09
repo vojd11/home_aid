@@ -50,6 +50,8 @@ interface ScanMedicationDialogProps {
   onCreateForBarcode: (barcode: string) => void
 }
 
+// Dialog for scanning a package barcode (camera or manual entry) to change the
+// quantity of a known medication, link the barcode, or start adding a new one
 export default function ScanMedicationDialog({
   isOpen,
   onClose,

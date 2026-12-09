@@ -101,6 +101,7 @@ jobs:
       # it initialises.
       - name: Start backend services
         run: |
+          # Succeeds once Postgres accepts TCP connections
           postgres_ready() {
             docker compose exec -T postgres pg_isready -h 127.0.0.1 -U postgres -d home_aid_kit
           }

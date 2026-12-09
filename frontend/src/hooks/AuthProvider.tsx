@@ -105,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       return response.data
     },
+    // After sign-in: store both tokens and let the currentUser query load the user
     onSuccess: (data: any) => {
       safariStorage.setItem('access_token', data.access_token)
       safariStorage.setItem('refresh_token', data.refresh_token)
@@ -115,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   })
 
   const registerMutation = useMutation({
+    // Create the account, then sign in with the same credentials; returns the tokens
     mutationFn: async (userData: RegisterForm) => {
       const credentials = {
         email: userData.email,
@@ -129,6 +131,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       return response.data
     },
+    // After sign-up: store the tokens from the follow-up sign-in
     onSuccess: (data: any) => {
       safariStorage.setItem('access_token', data.access_token)
       safariStorage.setItem('refresh_token', data.refresh_token)
