@@ -51,7 +51,7 @@ jobs:
         run: uv sync --frozen
 
       - name: Run tests
-        run: backend/.venv/bin/python -m pytest tests/services/test_medication_barcode.py tests/test_hardening.py
+        run: backend/.venv/bin/python -m pytest tests/services/test_medication_barcode.py tests/test_hardening.py tests/test_medication_links.py
 
   frontend:
     name: Frontend build
