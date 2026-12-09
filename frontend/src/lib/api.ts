@@ -14,6 +14,7 @@ export const api = axios.create({
 // token. A refresh cannot help there, so they are never retried.
 const NO_REFRESH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh']
 
+// Forget both tokens (sign-out, or a session the server rejected)
 function clearTokens() {
   safariStorage.removeItem('access_token')
   safariStorage.removeItem('refresh_token')
@@ -32,6 +33,8 @@ api.interceptors.request.use((config) => {
 // running wait for the same promise instead of each starting their own.
 let refreshPromise: Promise<string> | null = null
 
+// Exchange the refresh token for a new pair, store it, and return the new
+// access token. Concurrent callers share one request.
 function refreshAccessToken(): Promise<string> {
   if (!refreshPromise) {
     refreshPromise = (async () => {

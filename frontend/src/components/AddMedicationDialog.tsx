@@ -51,6 +51,7 @@ interface AddMedicationDialogProps {
   initialName?: string
 }
 
+// Dialog for adding a medication: registry search, quantity, barcode, notes and tags
 export default function AddMedicationDialog({ isOpen, onClose, householdId, initialBarcode, initialName }: AddMedicationDialogProps) {
   const queryClient = useQueryClient()
   const [tags, setTags] = useState([])

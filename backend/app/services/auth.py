@@ -23,6 +23,7 @@ class AuthService:
         self.db = db
 
     def create_access_token(self, data: dict, expires_delta: Optional[timedelta] = None):
+        """Sign an access token for the given claims, marked with type "access"."""
         to_encode = data.copy()
         if expires_delta:
             expire = datetime.utcnow() + expires_delta
@@ -33,6 +34,7 @@ class AuthService:
         return encoded_jwt
 
     def create_refresh_token(self, data: dict):
+        """Sign a refresh token for the given claims, marked with type "refresh"."""
         to_encode = data.copy()
         expire = datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
         to_encode.update({"exp": expire, "type": REFRESH_TOKEN_TYPE})
@@ -105,6 +107,12 @@ class AuthService:
         )
 
     async def refresh_token(self, refresh_token: str) -> Token:
+        """
+        Exchange a refresh token for a new access and refresh token pair.
+
+        Raises 401 when the token is expired, malformed or not a refresh token,
+        or when its user no longer exists.
+        """
         invalid_token = HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",

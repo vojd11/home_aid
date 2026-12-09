@@ -41,6 +41,8 @@ interface MedicationListProps {
   householdName: string
 }
 
+// The household's medication list: summary chips, search and tag filter, the
+// cards, and the add / scan dialogs
 export default function MedicationList({ householdId, householdName }: MedicationListProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedTag, setSelectedTag] = useState(null)
@@ -58,6 +60,7 @@ export default function MedicationList({ householdId, householdName }: Medicatio
   // Fetch medications for the household (without search/filter parameters)
   const { data: medicationData, isLoading, error } = useQuery({
     queryKey: ['medications', householdId],
+    // Load all medications of the household, page by page
     queryFn: async () => {
       // The API returns at most 100 medications per request. Follow the
       // cursor until every page is loaded, so nothing is silently hidden.

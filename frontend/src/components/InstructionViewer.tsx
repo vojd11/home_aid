@@ -45,6 +45,7 @@ interface ParsedInstruction {
   error?: string
 }
 
+// Dialog that downloads a medicine instruction through the backend and shows it
 export default function InstructionViewer({ 
   isOpen, 
   onClose, 
@@ -87,6 +88,7 @@ export default function InstructionViewer({
     staleTime: 5 * 60 * 1000, // Cache for 5 minutes
   })
 
+  // Sanitised instruction HTML; recomputed only when the downloaded content changes
   const instructionHtml = useMemo(
     () => sanitizeInstructionHtml(parsedInstruction?.html_content),
     [parsedInstruction?.html_content]

@@ -12,6 +12,7 @@ import PasswordField from '../components/PasswordField'
 import EmailField from '../components/EmailField'
 import LanguageSelector from '../components/LanguageSelector'
 
+// Sign-in and sign-up page; redirects to the dashboard once a user is loaded
 export default function LoginPageMUI() {
   const [isLogin, setIsLogin] = useState(true)
   const [error, setError] = useState(null)
@@ -32,6 +33,7 @@ export default function LoginPageMUI() {
     return <Navigate to="/" replace />
   }
 
+  // Sign in or sign up with the form data; show the server's message on failure
   const onSubmit = async (data) => {
     try {
       setError(null)

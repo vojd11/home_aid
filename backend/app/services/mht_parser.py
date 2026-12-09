@@ -63,6 +63,7 @@ class MHTParser:
     """Parser for MHT (MHTML) files from Ukrainian medicine registry."""
     
     def __init__(self):
+        """Set the download timeout and the HTTP transport used for downloads."""
         self.timeout = 30.0  # seconds
         # Replaced in tests to answer requests without the network
         self.transport: Optional[httpx.AsyncBaseTransport] = None

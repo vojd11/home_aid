@@ -17,14 +17,17 @@ interface ErrorBoundaryState {
 export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { hasError: false }
 
+  // React calls this when a child throws while rendering: switch to the fallback
   static getDerivedStateFromError(): ErrorBoundaryState {
     return { hasError: true }
   }
 
+  // Log the error and the component stack, so the cause can be found in the console
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('Unhandled render error:', error, info.componentStack)
   }
 
+  // Show the children, or the error message with a reload button after a crash
   render() {
     if (!this.state.hasError) {
       return this.props.children

@@ -4,12 +4,14 @@ State file for the code review started 2026-12-09. Update it when items are done
 
 ## Current goal
 
-Work through the review findings in order of impact. Batch 1 ("broken now") is
-fixed on branch `fix/broken-flows`, rebased onto `origin/main` and verified in a
-throwaway Docker stack. Batch 2 (hardening) is on branch
-`fix/security-hardening`, which starts from `fix/broken-flows`; merge batch 1
-first. Batch 3 (medication links) is on branch `fix/medication-links`, which
-starts from `fix/security-hardening`; merge batch 2 before it.
+Work through the review findings in order of impact. Batches 1–3 reach `main`
+through pull requests #2 (`fix/broken-flows`), #3 (`fix/security-hardening`)
+and #4 (`fix/medication-links`), merged in that order on 2026-12-09, followed by
+#5 (`docs/function-comments`), which adds a comment to every function those
+three changed. Next work starts from the "Next steps" list below.
+
+Before updating a deployment to this `main`: set a real `SECRET_KEY` in
+`backend/.env`, or the backend will not start (see batch 2, item 1).
 
 Note: the review was done on a local `main` that was 17 commits behind
 `origin/main` (the barcode-scanning work). The items below were re-checked

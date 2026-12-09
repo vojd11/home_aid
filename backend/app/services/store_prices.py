@@ -46,10 +46,12 @@ def _load_scraper(filename: str):
 
 
 def _error_price(store_name: str) -> StorePrice:
+    """Build the entry for a store whose lookup failed or timed out."""
     return StorePrice(store_name=store_name, price=None, currency="грн", link=None, status="error")
 
 
 def _fetch_apteka911(medication_name: str) -> StorePrice:
+    """Blocking lookup on Apteka 911: the first matching price and its product link."""
     parser = _load_scraper("911.py").Apteka911Parser()
     result = parser.get_price_and_link(medication_name)
 
@@ -63,6 +65,7 @@ def _fetch_apteka911(medication_name: str) -> StorePrice:
 
 
 def _fetch_anc(medication_name: str) -> StorePrice:
+    """Blocking lookup on ANC: the lowest listed price and the first product's link."""
     parser = _load_scraper("anc.py").AncParser()
     result = parser.parse_medicine(medication_name, debug=False)
 
@@ -101,6 +104,7 @@ def _fetch_anc(medication_name: str) -> StorePrice:
 
 
 def _fetch_tabletki(medication_name: str) -> StorePrice:
+    """Blocking lookup on Tabletki.ua: the first price and a link to the search page."""
     parser = _load_scraper("tabletki.py").TabletkiParser()
     price = parser.get_first_price(medication_name)
 
@@ -114,6 +118,7 @@ def _fetch_tabletki(medication_name: str) -> StorePrice:
 
 
 def _fetch_apteka(medication_name: str) -> StorePrice:
+    """Blocking lookup on Apteka.net.ua: the lowest price and the first medicine's page."""
     scraper = _load_scraper("apteka.py").AptekaScraper()
     result = scraper.scrape_medicine(medication_name)
 
@@ -148,6 +153,7 @@ class StorePriceService:
     """Service for fetching prices from various pharmacy stores"""
 
     def __init__(self):
+        """List the supported stores with their display names and base URLs."""
         # Store configurations
         self.stores = {
             "apteka911": {"name": "Apteka 911", "base_url": "https://apteka911.ua"},

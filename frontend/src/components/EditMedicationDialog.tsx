@@ -47,6 +47,7 @@ interface EditMedicationDialogProps {
   householdId: number
 }
 
+// Dialog for editing a medication's name, quantity, barcode, notes and tags
 export default function EditMedicationDialog({ 
   isOpen, 
   onClose, 
