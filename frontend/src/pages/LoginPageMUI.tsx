@@ -6,6 +6,7 @@ import { Navigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Box, Paper, Typography, Button, Alert, Divider } from '@mui/material'
 import { useAuth } from '../hooks/useAuth'
+import { getApiErrorMessage } from '../utils/apiError'
 import { LoginForm, LoginSchema, RegisterForm, RegisterSchema } from '../types'
 import PasswordField from '../components/PasswordField'
 import EmailField from '../components/EmailField'
@@ -40,13 +41,7 @@ export default function LoginPageMUI() {
         await register(data)
       }
     } catch (error: any) {
-      console.error('Authentication error:', error)
-      console.log('Error details:', {
-        response: error?.response,
-        data: error?.response?.data,
-        detail: error?.response?.data?.detail
-      })
-      setError(error?.response?.data?.detail || t('auth.authError'))
+      setError(getApiErrorMessage(error, t('auth.authError')))
     }
   }
 

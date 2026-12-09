@@ -30,12 +30,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const response = await api.get('/auth/me')
       setUser(response.data)
       return response.data
-    } catch (error) {
-      console.warn('Failed to fetch current user:', error)
-      safariStorage.removeItem('access_token')
-      safariStorage.removeItem('refresh_token')
-      setUser(null)
-      setHasToken(false)
+    } catch (error: any) {
+      // Sign out only when the server rejects the session (the api client has
+      // already tried a token refresh by then). A network error or a server
+      // restart keeps the tokens, so a reload restores the session.
+      const status = error?.response?.status
+      if (status === 401 || status === 403) {
+        safariStorage.removeItem('access_token')
+        safariStorage.removeItem('refresh_token')
+        setUser(null)
+        setHasToken(false)
+      }
       throw error
     }
   }, [])
@@ -93,18 +98,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     gcTime: 300000, // 5 minutes
   })
 
-  // Handle query error
-  useEffect(() => {
-    if (queryError && hasToken) {
-      console.warn('Current user query failed:', queryError)
-      // If query fails and we have a token, clear it
-      safariStorage.removeItem('access_token')
-      safariStorage.removeItem('refresh_token')
-      setHasToken(false)
-      setUser(null)
-    }
-  }, [queryError, hasToken])
-
   const loginMutation = useMutation({
     mutationFn: async (credentials: LoginForm) => {
       const response = await api.post('/auth/login', credentials, {
@@ -115,7 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     onSuccess: (data: any) => {
       safariStorage.setItem('access_token', data.access_token)
       safariStorage.setItem('refresh_token', data.refresh_token)
-      setUser(data.user)
+      // The token response carries no user; the currentUser query loads it
       setHasToken(true)
       queryClient.invalidateQueries({ queryKey: ['currentUser'] })
     },
@@ -123,10 +116,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const registerMutation = useMutation({
     mutationFn: async (userData: RegisterForm) => {
-      const response = await api.post('/auth/register', {
+      const credentials = {
         email: userData.email,
         password: userData.password,
-      }, {
+      }
+      await api.post('/auth/register', credentials, {
+        headers: { 'X-Login-Request': 'true' }
+      })
+      // Register returns the new user, not tokens, so sign in right away
+      const response = await api.post('/auth/login', credentials, {
         headers: { 'X-Login-Request': 'true' }
       })
       return response.data
@@ -134,8 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     onSuccess: (data: any) => {
       safariStorage.setItem('access_token', data.access_token)
       safariStorage.setItem('refresh_token', data.refresh_token)
-      // Login endpoint returns tokens, but not user object usually. 
-      // User will be fetched by invalidateQueries below.
+      // The currentUser query loads the user once the tokens are stored
       setHasToken(true)
       queryClient.invalidateQueries({ queryKey: ['currentUser'] })
     },

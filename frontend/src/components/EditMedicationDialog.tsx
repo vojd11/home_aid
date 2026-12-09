@@ -29,10 +29,11 @@ import {
 } from '@mui/icons-material'
 import { Medication } from '../types'
 import api from '../lib/api'
+import { getApiErrorMessage } from '../utils/apiError'
 
 const EditMedicationSchema = z.object({
   name: z.string().min(1, 'Name is required'),
-  quantity: z.number().min(0, 'Quantity must be non-negative'),
+  quantity: z.number().int('Quantity must be a whole number').min(0, 'Quantity must be non-negative'),
   barcode: z.string().optional(),
   notes: z.string().optional(),
 })
@@ -160,7 +161,7 @@ export default function EditMedicationDialog({
           {/* Error Alert */}
           {updateMutation.isError && (
             <Alert severity="error" sx={{ mb: 3 }}>
-              {updateMutation.error?.response?.data?.detail || 'Failed to update medication. Please try again.'}
+              {getApiErrorMessage(updateMutation.error, 'Failed to update medication. Please try again.')}
             </Alert>
           )}
 

@@ -40,6 +40,7 @@ import {
 } from '@mui/icons-material'
 import { CreateMedicationSchema, CreateMedication, DRLZMedication } from '../types'
 import api from '../lib/api'
+import { getApiErrorMessage } from '../utils/apiError'
 
 interface AddMedicationDialogProps {
   isOpen: boolean
@@ -236,7 +237,7 @@ export default function AddMedicationDialog({ isOpen, onClose, householdId, init
           {/* Error Alert */}
           {createMutation.isError && (
             <Alert severity="error" sx={{ mb: 3 }}>
-              {createMutation.error?.response?.data?.detail || 'Failed to add medication. Please try again.'}
+              {getApiErrorMessage(createMutation.error, 'Failed to add medication. Please try again.')}
             </Alert>
           )}
 

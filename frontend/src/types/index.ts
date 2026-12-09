@@ -55,7 +55,7 @@ export const MedicationListSchema = z.object({
 
 export const CreateMedicationSchema = z.object({
   name: z.string().min(1, 'Name is required'),
-  quantity: z.number().min(0, 'Quantity must be non-negative').default(0),
+  quantity: z.number().int('Quantity must be a whole number').min(0, 'Quantity must be non-negative').default(0),
   barcode: z.string().optional(),
   description: z.string().optional(),
   notes: z.string().optional(),

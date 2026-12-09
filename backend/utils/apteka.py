@@ -66,7 +66,7 @@ class AptekaScraper:
         }
         
         try:
-            response = self.session.get(self.search_url, params=params)
+            response = self.session.get(self.search_url, params=params, timeout=10)
             response.raise_for_status()
             
             # Try to parse JSON response
@@ -134,7 +134,8 @@ class AptekaScraper:
             response = self.session.post(
                 self.price_api_url,
                 json=request_body,
-                headers={'Content-Type': 'application/json'}
+                headers={'Content-Type': 'application/json'},
+                timeout=10
             )
             response.raise_for_status()
             
