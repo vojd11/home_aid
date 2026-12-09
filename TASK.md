@@ -8,7 +8,8 @@ Work through the review findings in order of impact. Batch 1 ("broken now") is
 fixed on branch `fix/broken-flows`, rebased onto `origin/main` and verified in a
 throwaway Docker stack. Batch 2 (hardening) is on branch
 `fix/security-hardening`, which starts from `fix/broken-flows`; merge batch 1
-first.
+first. Batch 3 (medication links) is on branch `fix/medication-links`, which
+starts from `fix/security-hardening`; merge batch 2 before it.
 
 Note: the review was done on a local `main` that was 17 commits behind
 `origin/main` (the barcode-scanning work). The items below were re-checked
@@ -52,6 +53,21 @@ the empty Alembic migration file, the frontend lockfile, CI.
 5. The tag stub routes are removed (nothing called them).
 6. `tests/test_hardening.py` covers 1, 2, 4 and 5 without a database; CI runs it.
 
+## Done (batch 3, branch `fix/medication-links`)
+
+1. A create request must send http/https URLs in `drlz_link`,
+   `drlz_instruction_link` and `tabletki_link` (422 otherwise). They are stored
+   in normalised form, which always starts with the scheme. The instruction
+   link must also pass `trusted_instruction_url`: the viewer downloads only
+   from those hosts, and every instruction link in the registry file passes.
+   An update cannot set the three fields.
+2. A stored value that fails the same checks is answered as `null` (list,
+   single medication, barcode lookup, quantity changes) and logged with the
+   medication id. The stored value is not changed.
+3. The generated tabletki.ua search link goes through the same check; a name
+   too long for a URL gets no link.
+4. `tests/test_medication_links.py` covers 1–3 without a database; CI runs it.
+
 ## Proposed, not confirmed by the user
 
 - Keep Celery + Redis (expiry reminders will need a scheduler); fix the task
@@ -76,11 +92,18 @@ Ops (found while verifying)
       nginx restarts. Use a `resolver` + variable upstream.
 - [ ] Production build: static frontend behind nginx, no `--reload`; `make prod`
       points at a missing compose file.
+- [ ] Adding a medication fails when nginx is published on a port other than
+      80: the dialog posts to `/medications/`, the backend redirects to the
+      path without the slash, and the redirect has no port because nginx
+      passes `Host $host`. Post to the path without the slash, or pass
+      `$http_host`.
 
 Logic
 - [ ] Expiry dates (column, form, badges, sort/filter); decide packs vs one row per name.
 - [ ] Link resolution task calls `.get()` inside a task and saves nothing
-      (`backend/app/tasks/external_links.py`). Re-checked.
+      (`backend/app/tasks/external_links.py`). Re-checked. When it is repaired,
+      pass the links it writes through `http_link` / `instruction_link`
+      (`schemas/medication.py`), as the create request does.
 - [ ] Stale leaflet link when re-selecting a registry entry (`AddMedicationDialog.tsx`).
 - [ ] Member endpoints use `invited_at` (column is `joined_at`) → 500. Re-checked.
 - [ ] Return the user's role with each household; hide edit actions for viewers.
