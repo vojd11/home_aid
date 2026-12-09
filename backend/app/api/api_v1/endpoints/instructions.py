@@ -5,12 +5,23 @@ API endpoints for MHT instruction viewer.
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.core.deps import get_current_active_user
 from app.models.user import User
-from app.services.mht_parser import mht_parser
+from app.services.mht_parser import mht_parser, trusted_instruction_url, UntrustedURLError
 import logging
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def require_trusted_url(url: str) -> None:
+    """Answer 400 unless the URL is http(s) on a trusted registry host."""
+    try:
+        trusted_instruction_url(url)
+    except UntrustedURLError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="URL must be from a trusted medicine registry domain"
+        )
 
 
 @router.get("/parse-instruction")
@@ -33,22 +44,8 @@ async def parse_mht_instruction(
     """
     try:
         # Validate that URL is from a trusted source
-        trusted_domains = [
-            'drlz.com.ua',
-            'www.drlz.com.ua',
-            'tabletki.ua',
-            'www.tabletki.ua'
-        ]
-        
-        from urllib.parse import urlparse
-        parsed_url = urlparse(url)
-        
-        if not any(domain in parsed_url.netloc.lower() for domain in trusted_domains):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="URL must be from a trusted medicine registry domain"
-            )
-        
+        require_trusted_url(url)
+
         # Download and parse the MHT file
         logger.info(f"User {current_user.email} requesting MHT parsing for: {url}")
         
@@ -105,22 +102,8 @@ async def get_instruction_preview(
     """
     try:
         # Use the same validation as the main endpoint
-        from urllib.parse import urlparse
-        parsed_url = urlparse(url)
-        
-        trusted_domains = [
-            'drlz.com.ua',
-            'www.drlz.com.ua', 
-            'tabletki.ua',
-            'www.tabletki.ua'
-        ]
-        
-        if not any(domain in parsed_url.netloc.lower() for domain in trusted_domains):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="URL must be from a trusted medicine registry domain"
-            )
-        
+        require_trusted_url(url)
+
         # Parse the full content (we can optimize this later if needed)
         result = await mht_parser.download_and_parse_mht(url)
         
