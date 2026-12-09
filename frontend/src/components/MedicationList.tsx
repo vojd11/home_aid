@@ -22,7 +22,7 @@ import {
   Add,
   LocalHospital,
   Warning,
-  Error,
+  Error as ErrorIcon,
   Search,
   FilterList,
   CheckCircle,
@@ -30,6 +30,7 @@ import {
 } from '@mui/icons-material'
 import { Medication, MedicationList as MedicationListType } from '../types'
 import api from '../lib/api'
+import { getApiErrorMessage } from '../utils/apiError'
 import MedicationCard from './MedicationCard'
 import AddMedicationDialog from './AddMedicationDialog'
 import ScanMedicationDialog from './ScanMedicationDialog'
@@ -58,8 +59,21 @@ export default function MedicationList({ householdId, householdName }: Medicatio
   const { data: medicationData, isLoading, error } = useQuery({
     queryKey: ['medications', householdId],
     queryFn: async () => {
-      const response = await api.get(`/households/${householdId}/medications`)
-      return response.data
+      // The API returns at most 100 medications per request. Follow the
+      // cursor until every page is loaded, so nothing is silently hidden.
+      const medications = []
+      let total = 0
+      let cursor = null
+      for (let page = 0; page < 100; page++) {
+        const response = await api.get(`/households/${householdId}/medications`, {
+          params: { limit: 100, ...(cursor ? { cursor } : {}) },
+        })
+        medications.push(...response.data.medications)
+        total = response.data.total
+        if (!response.data.has_more || !response.data.next_cursor) break
+        cursor = response.data.next_cursor
+      }
+      return { medications, total }
     },
     enabled: !!householdId,
   })
@@ -176,7 +190,7 @@ export default function MedicationList({ householdId, householdName }: Medicatio
           Error loading medications
         </Typography>
         <Typography variant="body2">
-          {error instanceof Error ? error.message : 'Unable to load medications. Please try again.'}
+          {getApiErrorMessage(error, 'Unable to load medications. Please try again.')}
         </Typography>
       </Alert>
     )
@@ -221,7 +235,7 @@ export default function MedicationList({ householdId, householdName }: Medicatio
               )}
               {outOfStockCount > 0 && (
                 <Chip
-                  icon={<Error />}
+                  icon={<ErrorIcon />}
                   label={`${outOfStockCount} out of stock`}
                   color="error"
                 />

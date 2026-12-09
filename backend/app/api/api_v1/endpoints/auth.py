@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.database import get_db
-from app.schemas.auth import UserCreate, UserResponse, Token, LoginRequest
+from app.schemas.auth import UserCreate, UserResponse, Token, LoginRequest, RefreshRequest
 from app.services.auth import AuthService
 from app.core.deps import get_current_user
 from app.models.user import User
@@ -33,12 +33,12 @@ async def login(
 
 @router.post("/refresh", response_model=Token)
 async def refresh_token(
-    refresh_token: str,
+    refresh_data: RefreshRequest,
     db: AsyncSession = Depends(get_db)
 ) -> Token:
-    """Refresh access token"""
+    """Refresh access token. The refresh token is sent in the JSON body."""
     auth_service = AuthService(db)
-    return await auth_service.refresh_token(refresh_token)
+    return await auth_service.refresh_token(refresh_data.refresh_token)
 
 
 @router.get("/me", response_model=UserResponse)

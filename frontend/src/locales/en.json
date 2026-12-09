@@ -3,7 +3,10 @@
     "title": "Home Aid Kit",
     "subtitle": "Medication Management",
     "loading": "Loading Home Aid Kit",
-    "loadingSubtitle": "Setting up your dashboard..."
+    "loadingSubtitle": "Setting up your dashboard...",
+    "errorTitle": "Something went wrong",
+    "errorBody": "The page hit an unexpected error. Reloading usually fixes it.",
+    "reload": "Reload page"
   },
   "auth": {
     "welcomeBack": "Welcome back",

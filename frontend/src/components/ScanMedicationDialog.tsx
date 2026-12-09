@@ -29,6 +29,7 @@ import {
   Link as LinkIcon,
 } from '@mui/icons-material'
 import api, { medicationApi } from '../lib/api'
+import { getApiErrorMessage } from '../utils/apiError'
 
 // Only retail product codes (GTIN): the same on every pack of a medication.
 // Packs also carry a GS1 DataMatrix (and sometimes QR or Code 128) holding a
@@ -475,9 +476,10 @@ export default function ScanMedicationDialog({
 
                 {(incrementMutation.isError || decrementMutation.isError) && (
                   <Alert severity="error" sx={{ mb: 2 }}>
-                    {incrementMutation.error?.response?.data?.detail ||
-                      decrementMutation.error?.response?.data?.detail ||
-                      'Failed to update quantity. Please try again.'}
+                    {getApiErrorMessage(
+                      incrementMutation.error || decrementMutation.error,
+                      'Failed to update quantity. Please try again.'
+                    )}
                   </Alert>
                 )}
 
@@ -573,8 +575,7 @@ export default function ScanMedicationDialog({
                     </Typography>
                     {linkMutation.isError && (
                       <Alert severity="error" sx={{ mb: 2 }}>
-                        {linkMutation.error?.response?.data?.detail ||
-                          'Failed to link the barcode. Please try again.'}
+                        {getApiErrorMessage(linkMutation.error, 'Failed to link the barcode. Please try again.')}
                       </Alert>
                     )}
                     <Autocomplete

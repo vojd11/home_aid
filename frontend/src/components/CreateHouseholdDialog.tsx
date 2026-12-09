@@ -19,6 +19,7 @@ import {
 } from '@mui/material'
 import { Close, Add, Info } from '@mui/icons-material'
 import api from '../lib/api'
+import { getApiErrorMessage } from '../utils/apiError'
 
 const CreateHouseholdSchema = z.object({
   name: z.string().min(1, 'Household name is required').max(100, 'Name must be less than 100 characters'),
@@ -126,7 +127,7 @@ export default function CreateHouseholdDialog({ isOpen, onClose }: CreateHouseho
           {/* Error Display */}
           {createMutation.isError && (
             <Alert severity="error" sx={{ mb: 2 }}>
-              {createMutation.error?.response?.data?.detail || 'Failed to create household. Please try again.'}
+              {getApiErrorMessage(createMutation.error, 'Failed to create household. Please try again.')}
             </Alert>
           )}
         </Box>
