@@ -1,5 +1,6 @@
 // @ts-nocheck
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
+import DOMPurify from 'dompurify'
 import {
   Dialog,
   DialogTitle,
@@ -23,6 +24,15 @@ interface InstructionViewerProps {
   instructionUrl?: string
   medicationName?: string
 }
+
+// The instruction is HTML written by someone else (a Word export served by the
+// registry). Keep its text formatting and tables; drop scripts, event handlers,
+// embedded pages, stylesheets and form controls before it reaches the page.
+const sanitizeInstructionHtml = (html: string): string =>
+  DOMPurify.sanitize(html || '', {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ['style', 'form', 'input', 'button', 'select', 'textarea'],
+  })
 
 interface ParsedInstruction {
   success: boolean
@@ -76,6 +86,11 @@ export default function InstructionViewer({
     retry: 1,
     staleTime: 5 * 60 * 1000, // Cache for 5 minutes
   })
+
+  const instructionHtml = useMemo(
+    () => sanitizeInstructionHtml(parsedInstruction?.html_content),
+    [parsedInstruction?.html_content]
+  )
 
   const handleOpenExternal = () => {
     if (instructionUrl) {
@@ -203,7 +218,7 @@ export default function InstructionViewer({
               '& ul, & ol': { pl: 3, mb: 2 },
               '& li': { mb: 0.5 }
             }}
-            dangerouslySetInnerHTML={{ __html: parsedInstruction.html_content }}
+            dangerouslySetInnerHTML={{ __html: instructionHtml }}
           />
         </Paper>
 

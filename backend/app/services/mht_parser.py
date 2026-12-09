@@ -8,8 +8,7 @@ import email
 import email.parser
 import logging
 import re
-from typing import Dict, Any, Optional
-from urllib.parse import urlparse
+from typing import Dict, Any, Optional, Union
 
 import httpx
 from bs4 import BeautifulSoup
@@ -17,12 +16,79 @@ import chardet
 
 logger = logging.getLogger(__name__)
 
+# The only hosts instruction files are downloaded from
+TRUSTED_INSTRUCTION_HOSTS = frozenset({
+    "drlz.com.ua",
+    "www.drlz.com.ua",
+    "tabletki.ua",
+    "www.tabletki.ua",
+})
+
+# The registry answers its http:// links with a redirect to https://
+MAX_REDIRECTS = 3
+
+
+class UntrustedURLError(ValueError):
+    """The URL is not a plain http(s) URL on a trusted instruction host."""
+
+
+def trusted_instruction_url(url: Union[str, httpx.URL]) -> httpx.URL:
+    """
+    Return the parsed URL if instruction files may be downloaded from it.
+
+    The URL must be http or https, on exactly one of the trusted hosts, on the
+    default port and without credentials. It is parsed with httpx, the client
+    that sends the request, so the host checked here is the host connected to.
+
+    Raises:
+        UntrustedURLError: for any other URL, including one that cannot be parsed
+    """
+    try:
+        parsed = httpx.URL(url)
+    except (httpx.InvalidURL, TypeError, ValueError) as exc:
+        raise UntrustedURLError("Invalid URL") from exc
+
+    if (
+        parsed.scheme not in ("http", "https")
+        or parsed.host.lower() not in TRUSTED_INSTRUCTION_HOSTS
+        or parsed.userinfo
+        or parsed.port is not None
+    ):
+        raise UntrustedURLError("URL is not from a trusted medicine registry domain")
+
+    return parsed
+
 
 class MHTParser:
     """Parser for MHT (MHTML) files from Ukrainian medicine registry."""
     
     def __init__(self):
         self.timeout = 30.0  # seconds
+        # Replaced in tests to answer requests without the network
+        self.transport: Optional[httpx.AsyncBaseTransport] = None
+
+    async def _download(self, url: Union[str, httpx.URL]) -> bytes:
+        """
+        Download a file from a trusted host.
+
+        Redirects are followed by hand so that every hop passes the same
+        check as the first URL; httpx must never follow them on its own.
+        """
+        target = trusted_instruction_url(url)
+
+        async with httpx.AsyncClient(
+            timeout=self.timeout, follow_redirects=False, transport=self.transport
+        ) as client:
+            for _ in range(MAX_REDIRECTS + 1):
+                response = await client.get(target)
+                if response.next_request is None:
+                    response.raise_for_status()
+                    return response.content
+                target = trusted_instruction_url(response.next_request.url)
+
+        raise httpx.TooManyRedirects(
+            f"More than {MAX_REDIRECTS} redirects", request=response.request
+        )
     
     def _decode_unicode_text(self, text: str) -> str:
         """
@@ -208,23 +274,11 @@ class MHTParser:
             }
         """
         try:
-            # Validate URL
-            parsed_url = urlparse(url)
-            if not parsed_url.scheme or not parsed_url.netloc:
-                return {
-                    "success": False,
-                    "error": "Invalid URL format"
-                }
-            
-            # Download the MHT file
+            # Download the MHT file (trusted hosts only)
             logger.info(f"Downloading MHT file from: {url}")
-            
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.get(url)
-                response.raise_for_status()
-                
-                content = response.content
-                
+
+            content = await self._download(url)
+
             # Detect encoding
             detected_encoding = chardet.detect(content)
             encoding = detected_encoding.get('encoding', 'utf-8')
@@ -239,6 +293,12 @@ class MHTParser:
                 **parsed_data
             }
             
+        except UntrustedURLError as e:
+            logger.warning(f"Refused to download MHT file: {url} - {e}")
+            return {
+                "success": False,
+                "error": str(e)
+            }
         except httpx.TimeoutException:
             logger.error(f"Timeout downloading MHT file: {url}")
             return {

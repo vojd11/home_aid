@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from typing import Optional
 from datetime import datetime
 
@@ -8,8 +8,12 @@ class UserBase(BaseModel):
     locale: str = "uk-UA"
 
 
+# Same minimum as the sign-up form (frontend/src/types/index.ts)
+MIN_PASSWORD_LENGTH = 6
+
+
 class UserCreate(UserBase):
-    password: str
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH)
 
 
 class UserUpdate(BaseModel):

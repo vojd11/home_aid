@@ -8,6 +8,7 @@ from app.core.config import settings
 from app.db.database import get_db
 from app.models.user import User
 from app.schemas.auth import TokenData
+from app.services.auth import ACCESS_TOKEN_TYPE
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
@@ -25,6 +26,9 @@ async def get_current_user(
     
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        # Only access tokens authenticate a request; a refresh token does not
+        if payload.get("type") != ACCESS_TOKEN_TYPE:
+            raise credentials_exception
         user_id: str = payload.get("sub")
         if user_id is None:
             raise credentials_exception

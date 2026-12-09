@@ -6,7 +6,9 @@ State file for the code review started 2026-12-09. Update it when items are done
 
 Work through the review findings in order of impact. Batch 1 ("broken now") is
 fixed on branch `fix/broken-flows`, rebased onto `origin/main` and verified in a
-throwaway Docker stack.
+throwaway Docker stack. Batch 2 (hardening) is on branch
+`fix/security-hardening`, which starts from `fix/broken-flows`; merge batch 1
+first.
 
 Note: the review was done on a local `main` that was 17 commits behind
 `origin/main` (the barcode-scanning work). The items below were re-checked
@@ -30,6 +32,25 @@ out of date.
 
 Already fixed on `origin/main` before this branch: negative decrement amounts,
 the empty Alembic migration file, the frontend lockfile, CI.
+
+## Done (batch 2, branch `fix/security-hardening`)
+
+1. The backend, the worker and Alembic do not start without a real
+   `SECRET_KEY`; `setup.sh` writes `backend/.env` with a random one.
+   **Before upgrading a deployment, set `SECRET_KEY` in `backend/.env`** (for
+   example the output of `openssl rand -hex 32`).
+2. Instruction URLs: one check (`trusted_instruction_url` in
+   `services/mht_parser.py`) for both endpoints and for the download itself:
+   http/https, exact registry host, default port, no credentials. Redirects are
+   followed by hand, at most three, each through the same check. This also
+   makes registry instructions load: every registry link is `http://` and is
+   answered with a redirect to `https://`, which was not followed before.
+3. The instruction viewer sanitises the HTML with DOMPurify.
+4. Tokens carry a `type` claim; an access token is not accepted as a refresh
+   token or the other way round. Sessions from before the change end once.
+   Sign-up needs a password of 6+ characters on the server too.
+5. The tag stub routes are removed (nothing called them).
+6. `tests/test_hardening.py` covers 1, 2, 4 and 5 without a database; CI runs it.
 
 ## Proposed, not confirmed by the user
 

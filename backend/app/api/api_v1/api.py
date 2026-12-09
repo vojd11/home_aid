@@ -1,12 +1,11 @@
 from fastapi import APIRouter
-from app.api.api_v1.endpoints import auth, households, medications, tags, instructions
+from app.api.api_v1.endpoints import auth, households, medications, instructions
 
 api_router = APIRouter()
 
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
 api_router.include_router(households.router, prefix="/households", tags=["households"])
 api_router.include_router(medications.router, prefix="/households", tags=["medications"])
-api_router.include_router(tags.router, prefix="/households", tags=["tags"])
 api_router.include_router(instructions.router, prefix="/instructions", tags=["instructions"])
 
 # Add global DRLZ endpoints (not household-specific)
