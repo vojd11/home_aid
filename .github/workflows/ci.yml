@@ -50,8 +50,8 @@ jobs:
         working-directory: backend
         run: uv sync --frozen
 
-      - name: Run barcode tests
-        run: backend/.venv/bin/python -m pytest tests/services/test_medication_barcode.py
+      - name: Run tests
+        run: backend/.venv/bin/python -m pytest tests/services/test_medication_barcode.py tests/test_hardening.py
 
   frontend:
     name: Frontend build
