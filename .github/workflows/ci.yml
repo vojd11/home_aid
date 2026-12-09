@@ -51,7 +51,7 @@ jobs:
         run: uv sync --frozen
 
       - name: Run tests
-        run: backend/.venv/bin/python -m pytest tests/services/test_medication_barcode.py tests/test_hardening.py
+        run: backend/.venv/bin/python -m pytest tests/services/test_medication_barcode.py tests/test_hardening.py tests/test_medication_links.py
 
   frontend:
     name: Frontend build
@@ -95,9 +95,25 @@ jobs:
         run: printf 'SECRET_KEY=%s\n' "$(openssl rand -hex 32)" > backend/.env
 
       # Run the backend the way docker-compose.yml does: bind-mounted source,
-      # Postgres, Redis and the Celery worker
+      # Postgres, Redis and the Celery worker. Postgres goes first: its first
+      # start takes a moment, and the backend connects once at start-up. The
+      # check goes over TCP because Postgres listens only on its socket while
+      # it initialises.
       - name: Start backend services
-        run: docker compose up -d postgres redis backend worker
+        run: |
+          postgres_ready() {
+            docker compose exec -T postgres pg_isready -h 127.0.0.1 -U postgres -d home_aid_kit
+          }
+
+          docker compose up -d postgres redis
+          for _ in $(seq 60); do
+            if postgres_ready >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          postgres_ready
+          docker compose up -d backend worker
 
       - name: Check the backend starts and keeps the schema up to date
         run: |

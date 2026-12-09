@@ -1,6 +1,85 @@
-from pydantic import BaseModel, constr, conint, HttpUrl
-from typing import Optional, List
+import logging
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    HttpUrl,
+    TypeAdapter,
+    ValidationError,
+    ValidationInfo,
+    conint,
+    constr,
+)
+from typing import Annotated, Any, Callable, Optional, List
 from datetime import datetime
+
+from app.services.mht_parser import UntrustedURLError, trusted_instruction_url
+
+logger = logging.getLogger(__name__)
+
+_http_url = TypeAdapter(HttpUrl)
+
+
+def http_link(value: Any) -> str:
+    """
+    Return an http(s) URL in its normalised form.
+
+    The normalised form always starts with "http://" or "https://". The text
+    of a URL that parses as one need not ("https:example.org", leading
+    spaces), so the normalised form is what gets stored and sent to browsers.
+
+    Raises:
+        ValueError: for anything that is not an http(s) URL
+    """
+    try:
+        return str(_http_url.validate_python(value))
+    except ValidationError as exc:
+        raise ValueError("must be an http or https URL") from exc
+
+
+def instruction_link(value: Any) -> str:
+    """
+    Return the normalised form of an http(s) URL that instruction files may
+    be downloaded from (see trusted_instruction_url).
+
+    Raises:
+        ValueError: for any other value
+    """
+    link = http_link(value)
+    try:
+        trusted_instruction_url(link)
+    except UntrustedURLError as exc:
+        raise ValueError("must be a link to the medicine registry") from exc
+    return link
+
+
+def _or_null(check: Callable[[Any], str]) -> Callable[[Any, ValidationInfo], Optional[str]]:
+    """Make a validator that answers null where the check refuses a stored value."""
+
+    def validate(value: Any, info: ValidationInfo) -> Optional[str]:
+        if value is None:
+            return None
+        try:
+            return check(value)
+        except ValueError:
+            logger.warning(
+                "Medication %s: the stored %s is not a valid link, answering null",
+                info.data.get("id"),
+                info.field_name,
+            )
+            return None
+
+    return validate
+
+
+# In requests: refused unless valid, kept in the normalised form
+HttpLink = Annotated[str, AfterValidator(http_link)]
+InstructionLink = Annotated[str, AfterValidator(instruction_link)]
+
+# In answers: the same checks, but a stored value that fails becomes null
+# instead of failing the whole answer. The stored value is not changed.
+StoredHttpLink = Annotated[Optional[str], BeforeValidator(_or_null(http_link))]
+StoredInstructionLink = Annotated[Optional[str], BeforeValidator(_or_null(instruction_link))]
 
 
 class MedicationBase(BaseModel):
@@ -13,9 +92,9 @@ class MedicationBase(BaseModel):
 
 class MedicationCreate(MedicationBase):
     tags: Optional[List[str]] = []
-    drlz_link: Optional[str] = None
-    drlz_instruction_link: Optional[str] = None
-    tabletki_link: Optional[str] = None
+    drlz_link: Optional[HttpLink] = None
+    drlz_instruction_link: Optional[InstructionLink] = None
+    tabletki_link: Optional[HttpLink] = None
 
 
 class MedicationUpdate(BaseModel):
@@ -32,9 +111,9 @@ class MedicationResponse(MedicationBase):
     household_id: int
     name_norm: str
     description: Optional[str] = None
-    drlz_link: Optional[HttpUrl] = None
-    drlz_instruction_link: Optional[HttpUrl] = None
-    tabletki_link: Optional[HttpUrl] = None
+    drlz_link: StoredHttpLink = None
+    drlz_instruction_link: StoredInstructionLink = None
+    tabletki_link: StoredHttpLink = None
     tags: List[str] = []
     created_by: int
     created_at: datetime
