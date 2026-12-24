@@ -1,6 +1,6 @@
-from typing import Optional
+from typing import Optional, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, update
 from passlib.context import CryptContext
 from jose import JWTError, jwt
 from datetime import datetime, timedelta
@@ -16,6 +16,15 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 # authenticates a request, a refresh token only by the refresh endpoint.
 ACCESS_TOKEN_TYPE = "access"
 REFRESH_TOKEN_TYPE = "refresh"
+
+# Claim with the user's token_version at the time the token was issued. Tokens
+# from before the claim existed count as version 0, the column's default.
+TOKEN_VERSION_CLAIM = "ver"
+
+
+def token_version_matches(payload: dict, user: User) -> bool:
+    """Tell whether a decoded token is from after the user's last sign-out."""
+    return payload.get(TOKEN_VERSION_CLAIM, 0) == user.token_version
 
 
 class AuthService:
@@ -90,28 +99,46 @@ class AuthService:
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-        access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-        access_token = self.create_access_token(
-            data={"sub": str(user.id)}, expires_delta=access_token_expires
-        )
-        refresh_token = self.create_refresh_token(data={"sub": str(user.id)})
+        tokens = self._issue_tokens(user)
 
         # Update last login
         user.last_login = datetime.utcnow()
         await self.db.commit()
 
+        return tokens
+
+    def _issue_tokens(self, user: User) -> Token:
+        """Sign an access and refresh token pair that ends when the user signs out."""
+        claims = {"sub": str(user.id), TOKEN_VERSION_CLAIM: user.token_version}
         return Token(
-            access_token=access_token,
-            refresh_token=refresh_token,
+            access_token=self.create_access_token(claims),
+            refresh_token=self.create_refresh_token(claims),
             token_type="bearer"
         )
+
+    def _read_refresh_token(self, refresh_token: str) -> Tuple[int, dict]:
+        """
+        Check the signature, expiry and type of a refresh token.
+
+        Returns the user id and all claims. Raises ValueError for a token that
+        is expired, malformed or not a refresh token.
+        """
+        try:
+            payload = jwt.decode(refresh_token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+            # An access token must not be usable to get new tokens
+            if payload.get("type") != REFRESH_TOKEN_TYPE:
+                raise ValueError("Not a refresh token")
+            return int(payload.get("sub")), payload
+        except (JWTError, TypeError) as exc:
+            raise ValueError("Invalid refresh token") from exc
 
     async def refresh_token(self, refresh_token: str) -> Token:
         """
         Exchange a refresh token for a new access and refresh token pair.
 
         Raises 401 when the token is expired, malformed or not a refresh token,
-        or when its user no longer exists.
+        when its user has signed out since it was issued, or when the user no
+        longer exists.
         """
         invalid_token = HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -119,12 +146,8 @@ class AuthService:
             headers={"WWW-Authenticate": "Bearer"},
         )
         try:
-            payload = jwt.decode(refresh_token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-            # An access token must not be usable to get new tokens
-            if payload.get("type") != REFRESH_TOKEN_TYPE:
-                raise invalid_token
-            user_id = int(payload.get("sub"))
-        except (JWTError, TypeError, ValueError):
+            user_id, payload = self._read_refresh_token(refresh_token)
+        except ValueError:
             raise invalid_token
 
         user = await self.db.get(User, user_id)
@@ -135,14 +158,31 @@ class AuthService:
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-        access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-        access_token = self.create_access_token(
-            data={"sub": str(user.id)}, expires_delta=access_token_expires
-        )
-        new_refresh_token = self.create_refresh_token(data={"sub": str(user.id)})
+        if not token_version_matches(payload, user):
+            raise invalid_token
 
-        return Token(
-            access_token=access_token,
-            refresh_token=new_refresh_token,
-            token_type="bearer"
+        return self._issue_tokens(user)
+
+    async def logout(self, refresh_token: str) -> None:
+        """
+        End every token of the refresh token's user, on all devices.
+
+        Does nothing for a token that is no longer valid. In particular, a
+        token from before an earlier sign-out cannot end the sessions started
+        after it.
+        """
+        try:
+            user_id, payload = self._read_refresh_token(refresh_token)
+        except ValueError:
+            return
+
+        # One statement, so two sign-outs at the same moment cannot undo each other
+        await self.db.execute(
+            update(User)
+            .where(
+                User.id == user_id,
+                User.token_version == payload.get(TOKEN_VERSION_CLAIM, 0),
+            )
+            .values(token_version=User.token_version + 1)
         )
+        await self.db.commit()

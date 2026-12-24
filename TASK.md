@@ -109,6 +109,8 @@ Logic
 - [ ] Stale leaflet link when re-selecting a registry entry (`AddMedicationDialog.tsx`).
 - [ ] Member endpoints use `invited_at` (column is `joined_at`) → 500. Re-checked.
 - [ ] Return the user's role with each household; hide edit actions for viewers.
+- [ ] Show PDF leaflets: 486 of the 13,624 instruction links in the registry
+      file are PDFs, and the viewer reads only MHT.
 
 UI/UX
 - [ ] Map browser `uk` to the `ua` resource; move hardcoded strings to `t()`.
@@ -121,3 +123,17 @@ Code
 - [ ] PostCSS/ESLint config, remove `@ts-nocheck`.
 - [ ] `make test` cannot see `tests/` (CI runs the barcode tests directly).
 - [ ] Remove dead files and unused packages.
+
+## Done (sign-out and instruction parser, 2026-12-25)
+
+1. Signing out ends every token of the user, on all devices. `users.token_version`
+   goes into each token, `POST /auth/logout` raises it, and a token with an older
+   version is refused. Tokens from before this change count as version 0, so the
+   update signs nobody out.
+2. The start-up code adds the column to an existing database; Alembic revision
+   `c4e8a1f02b67` does the same.
+3. Instruction files are parsed in a worker thread, so a large one no longer
+   holds up other requests.
+4. HTML parts that are plain 8-bit text keep characters such as µ, ° and ±.
+5. `tests/test_sign_out.py` (needs a database) covers 1 and 2,
+   `tests/test_instruction_parser.py` covers 3 and 4; CI runs both.

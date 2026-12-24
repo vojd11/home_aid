@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.database import get_db
-from app.schemas.auth import UserCreate, UserResponse, Token, LoginRequest, RefreshRequest
+from app.schemas.auth import UserCreate, UserResponse, Token, LoginRequest, LogoutRequest, RefreshRequest
 from app.services.auth import AuthService
 from app.core.deps import get_current_user
 from app.models.user import User
@@ -39,6 +39,21 @@ async def refresh_token(
     """Refresh access token. The refresh token is sent in the JSON body."""
     auth_service = AuthService(db)
     return await auth_service.refresh_token(refresh_data.refresh_token)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(
+    logout_data: LogoutRequest,
+    db: AsyncSession = Depends(get_db)
+) -> None:
+    """
+    Sign the user out on all devices: every token issued so far stops working.
+
+    Needs only the refresh token, because the access token may have expired.
+    Answers 204 for an invalid token as well: there is nothing left to end.
+    """
+    auth_service = AuthService(db)
+    await auth_service.logout(logout_data.refresh_token)
 
 
 @router.get("/me", response_model=UserResponse)

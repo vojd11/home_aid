@@ -10,6 +10,8 @@ from app.db.database import engine
 SCHEMA_UPGRADES = [
     # Scanned package barcode on medications
     "ALTER TABLE medications ADD COLUMN IF NOT EXISTS barcode VARCHAR",
+    # Raised by signing out, which ends the user's tokens
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0",
 ]
 
 BARCODE_INDEX = "uq_medications_household_barcode"

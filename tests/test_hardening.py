@@ -213,11 +213,11 @@ async def test_download_refuses_an_untrusted_url_without_a_request():
 # --- Token types ------------------------------------------------------------
 
 class _FakeDb:
-    """Stands in for the session: every user id exists."""
+    """Stands in for the session: every user id exists and has never signed out."""
 
     async def get(self, model, pk):
         """Return a user with the requested id."""
-        return SimpleNamespace(id=pk)
+        return SimpleNamespace(id=pk, token_version=0)
 
 
 def _tokens():
