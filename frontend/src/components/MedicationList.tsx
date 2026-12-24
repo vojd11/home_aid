@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { useState, useMemo } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Box,
   Typography,
@@ -28,8 +28,8 @@ import {
   CheckCircle,
   QrCodeScanner
 } from '@mui/icons-material'
-import { Medication, MedicationList as MedicationListType } from '../types'
 import api from '../lib/api'
+import { useHouseholdMedications } from '../hooks/useMedications'
 import { getApiErrorMessage } from '../utils/apiError'
 import MedicationCard from './MedicationCard'
 import AddMedicationDialog from './AddMedicationDialog'
@@ -58,28 +58,7 @@ export default function MedicationList({ householdId, householdName }: Medicatio
   }
 
   // Fetch medications for the household (without search/filter parameters)
-  const { data: medicationData, isLoading, error } = useQuery({
-    queryKey: ['medications', householdId],
-    // Load all medications of the household, page by page
-    queryFn: async () => {
-      // The API returns at most 100 medications per request. Follow the
-      // cursor until every page is loaded, so nothing is silently hidden.
-      const medications = []
-      let total = 0
-      let cursor = null
-      for (let page = 0; page < 100; page++) {
-        const response = await api.get(`/households/${householdId}/medications`, {
-          params: { limit: 100, ...(cursor ? { cursor } : {}) },
-        })
-        medications.push(...response.data.medications)
-        total = response.data.total
-        if (!response.data.has_more || !response.data.next_cursor) break
-        cursor = response.data.next_cursor
-      }
-      return { medications, total }
-    },
-    enabled: !!householdId,
-  })
+  const { data: medicationData, isLoading, error } = useHouseholdMedications(householdId)
 
   // Extract medications array from the response
   const allMedications = medicationData?.medications || []
