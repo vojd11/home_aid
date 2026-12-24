@@ -28,6 +28,24 @@ generate_secret_key() {
     fi
 }
 
+# Print the SECRET_KEY set in backend/.env, without quotes, spaces or a comment.
+# Prints nothing when it is missing or empty.
+current_secret_key() {
+    sed -n -E 's/^[[:space:]]*(export[[:space:]]+)?SECRET_KEY[[:space:]]*=//p' backend/.env \
+        | tail -n 1 | sed -E 's/[[:space:]]+#.*$//' | tr -d "\"'[:space:]"
+}
+
+# Succeeds once the backend answers; gives up after about a minute
+wait_for_backend() {
+    for _ in $(seq 30); do
+        if docker-compose exec -T backend python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)" &> /dev/null; then
+            return 0
+        fi
+        sleep 2
+    done
+    return 1
+}
+
 # Create .env file if it doesn't exist, with a random SECRET_KEY
 if [ ! -f backend/.env ]; then
     echo "📝 Creating backend environment file..."
@@ -39,11 +57,14 @@ if [ ! -f backend/.env ]; then
     sed "s|^SECRET_KEY=.*|SECRET_KEY=${secret_key}|" backend/.env.example > backend/.env
     # In case the example file has no SECRET_KEY line to replace
     grep -q "^SECRET_KEY=${secret_key}\$" backend/.env || echo "SECRET_KEY=${secret_key}" >> backend/.env
-elif grep -q "^SECRET_KEY=${EXAMPLE_SECRET_KEY}[[:space:]]*\$" backend/.env; then
-    echo "❌ backend/.env still has the example SECRET_KEY, and the backend will not start with it."
-    echo "   Replace the value with a random one, for example the output of: openssl rand -hex 32"
-    echo "   Everyone has to sign in again after the key changes."
-    exit 1
+else
+    secret_key=$(current_secret_key)
+    if [ -z "$secret_key" ] || [ "$secret_key" = "$EXAMPLE_SECRET_KEY" ]; then
+        echo "❌ backend/.env has no SECRET_KEY, or still the example one, and the backend will not start with it."
+        echo "   Set SECRET_KEY in backend/.env to a random value, for example the output of: openssl rand -hex 32"
+        echo "   Everyone has to sign in again after the key changes."
+        exit 1
+    fi
 fi
 
 # Create PostgreSQL initialization script
@@ -66,6 +87,12 @@ docker-compose run --rm backend alembic upgrade head
 
 echo "🚀 Starting all services..."
 docker-compose up -d
+
+echo "⏳ Waiting for the backend to answer..."
+if ! wait_for_backend; then
+    echo "❌ The backend did not start. See why with: docker-compose logs backend"
+    exit 1
+fi
 
 echo "✅ Setup complete!"
 echo ""

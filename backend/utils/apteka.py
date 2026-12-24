@@ -31,12 +31,21 @@ API Endpoints used:
 
 import requests
 import json
+import time
 import urllib.parse
 from typing import Dict, List, Optional, Tuple
 
+REQUEST_TIMEOUT_SECONDS = 10
+
 
 class AptekaScraper:
-    def __init__(self):
+    def __init__(self, deadline: Optional[float] = None):
+        """
+        Args:
+            deadline: time.monotonic() value after which no request is started;
+                None means no limit
+        """
+        self.deadline = deadline
         self.base_url = "https://apteka.net.ua"
         self.search_url = f"{self.base_url}/sr-search"
         self.price_api_url = f"{self.base_url}/api/rest_ws_price"
@@ -44,6 +53,15 @@ class AptekaScraper:
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         })
+
+    def _request_timeout(self) -> float:
+        """Seconds the next request may take: at most 10, less near the deadline"""
+        if self.deadline is None:
+            return REQUEST_TIMEOUT_SECONDS
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise requests.Timeout("No time left for another request")
+        return min(REQUEST_TIMEOUT_SECONDS, remaining)
 
     def search_medicine_ids(self, medicine_name: str, city_id: str = "46") -> List[Dict]:
         """
@@ -66,7 +84,7 @@ class AptekaScraper:
         }
         
         try:
-            response = self.session.get(self.search_url, params=params, timeout=10)
+            response = self.session.get(self.search_url, params=params, timeout=self._request_timeout())
             response.raise_for_status()
             
             # Try to parse JSON response
@@ -135,7 +153,7 @@ class AptekaScraper:
                 self.price_api_url,
                 json=request_body,
                 headers={'Content-Type': 'application/json'},
-                timeout=10
+                timeout=self._request_timeout()
             )
             response.raise_for_status()
             

@@ -72,7 +72,9 @@ services:
       - /app/node_modules
     environment:
       - VITE_API_URL=
-    command: npm run dev
+    # The node_modules volume outlives an image rebuild, so packages added since
+    # it was filled are installed here. Takes a second when nothing is missing.
+    command: sh -c "npm install --no-audit --no-fund && npm run dev"
 
 volumes:
   postgres_data:

@@ -24,6 +24,38 @@ export function useMedications(householdId: number, search?: string, tag?: strin
   })
 }
 
+// The API returns at most this many medications per request
+const MEDICATIONS_PAGE_SIZE = 100
+
+// Load all medications of a household. Follows the cursor until every page is
+// loaded, so nothing is silently hidden.
+async function fetchAllMedications(householdId: number) {
+  const medications: Medication[] = []
+  let total = 0
+  let cursor: number | null = null
+  for (let page = 0; page < 100; page++) {
+    const response: { data: MedicationList } = await api.get(`/households/${householdId}/medications`, {
+      params: { limit: MEDICATIONS_PAGE_SIZE, ...(cursor ? { cursor } : {}) },
+    })
+    medications.push(...response.data.medications)
+    total = response.data.total
+    if (!response.data.has_more || !response.data.next_cursor) break
+    cursor = response.data.next_cursor
+  }
+  return { medications, total }
+}
+
+// Every medication of a household. All components that need the list must use
+// this hook: they share one cache entry, and React Query refetches it with the
+// query function of whichever component rendered last.
+export function useHouseholdMedications(householdId: number, enabled = true) {
+  return useQuery({
+    queryKey: ['medications', householdId],
+    queryFn: () => fetchAllMedications(householdId),
+    enabled: enabled && !!householdId,
+  })
+}
+
 export function useMedication(householdId: number, medicationId: number) {
   return useQuery({
     queryKey: ['medication', householdId, medicationId],

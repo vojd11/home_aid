@@ -33,6 +33,23 @@ api.interceptors.request.use((config) => {
 // running wait for the same promise instead of each starting their own.
 let refreshPromise: Promise<string> | null = null
 
+// The tokens in storage were replaced while a refresh was running: someone
+// signed in again, or another tab refreshed. The stored session is fine, only
+// the refresh that was started for the old one is void.
+class SessionReplacedError extends Error {}
+
+// Throw unless the refresh token that was sent is still the stored one. The
+// answer to a refresh, good or bad, says nothing about any other session.
+function assertSameSession(sentRefreshToken: string) {
+  const stored = safariStorage.getItem('refresh_token')
+  if (!stored) {
+    throw new Error('Signed out during the token refresh')
+  }
+  if (stored !== sentRefreshToken) {
+    throw new SessionReplacedError('The session changed during the token refresh')
+  }
+}
+
 // Exchange the refresh token for a new pair, store it, and return the new
 // access token. Concurrent callers share one request.
 function refreshAccessToken(): Promise<string> {
@@ -45,7 +62,12 @@ function refreshAccessToken(): Promise<string> {
 
       const response = await axios.post(`${API_BASE_URL}/api/v1/auth/refresh`, {
         refresh_token: refreshToken,
+      }).catch((error) => {
+        assertSameSession(refreshToken)
+        throw error
       })
+      // Signing out must win over a refresh that was already on its way
+      assertSameSession(refreshToken)
 
       const { access_token, refresh_token } = response.data
       safariStorage.setItem('access_token', access_token)
@@ -85,6 +107,10 @@ api.interceptors.response.use(
       originalRequest.headers.Authorization = `Bearer ${accessToken}`
       return api(originalRequest)
     } catch (refreshError: any) {
+      // Leave the new session alone, and do not repeat the request in its name
+      if (refreshError instanceof SessionReplacedError) {
+        return Promise.reject(refreshError)
+      }
       // Sign out only when the refresh token is missing or rejected. A network
       // error or a server restart must not throw away a valid session.
       const refreshStatus = refreshError?.response?.status

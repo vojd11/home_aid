@@ -28,7 +28,8 @@ import {
   CameraAlt,
   Link as LinkIcon,
 } from '@mui/icons-material'
-import api, { medicationApi } from '../lib/api'
+import { medicationApi } from '../lib/api'
+import { useHouseholdMedications } from '../hooks/useMedications'
 import { getApiErrorMessage } from '../utils/apiError'
 
 // Only retail product codes (GTIN): the same on every pack of a medication.
@@ -98,14 +99,7 @@ export default function ScanMedicationDialog({
   const foundMedication = lookup?.found ? lookup.medication : null
 
   // Medications without a barcode can be linked to an unknown scan
-  const { data: medicationData } = useQuery({
-    queryKey: ['medications', householdId],
-    queryFn: async () => {
-      const response = await api.get(`/households/${householdId}/medications`)
-      return response.data
-    },
-    enabled: isOpen && !!householdId,
-  })
+  const { data: medicationData } = useHouseholdMedications(householdId, isOpen)
   const linkCandidates = (medicationData?.medications || []).filter((med) => !med.barcode)
 
   const stopCamera = useCallback(() => {

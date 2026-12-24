@@ -13,7 +13,9 @@ class Settings(BaseSettings):
     # No usable default: it must come from the environment or backend/.env
     SECRET_KEY: str = Field(default="", validate_default=True)
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 525600 # 1 year
+    # Short, because an access token cannot be revoked. The web app gets a new one
+    # with the refresh token, so users stay signed in.
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     LOG_LEVEL: str = "INFO"
     

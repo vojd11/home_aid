@@ -208,6 +208,10 @@ export default function InstructionViewer({
               p: 3,
               maxHeight: '70vh', 
               overflow: 'auto',
+              // Keep the instruction inside this box. Its inline styles are
+              // needed for the layout, but position:fixed or a high z-index
+              // must not put its content over the rest of the app.
+              contain: 'layout paint',
               fontFamily: 'Arial, sans-serif',
               lineHeight: 1.6,
               '& h1, & h2, & h3': { color: 'primary.main', mt: 2, mb: 1 },

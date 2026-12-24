@@ -91,6 +91,12 @@ def test_settings_accept_a_real_secret_key(monkeypatch):
     assert Settings(_env_file=None).SECRET_KEY == "0f" * 32
 
 
+def test_access_tokens_are_short_lived_by_default(monkeypatch):
+    """Without ACCESS_TOKEN_EXPIRE_MINUTES an access token lasts 30 minutes."""
+    monkeypatch.delenv("ACCESS_TOKEN_EXPIRE_MINUTES", raising=False)
+    assert Settings(_env_file=None).ACCESS_TOKEN_EXPIRE_MINUTES == 30
+
+
 # --- Instruction URL --------------------------------------------------------
 
 @pytest.mark.parametrize("url", TRUSTED_URLS)
