@@ -8,7 +8,8 @@ Work through the review findings in order of impact. Batches 1–3 reach `main`
 through pull requests #2 (`fix/broken-flows`), #3 (`fix/security-hardening`)
 and #4 (`fix/medication-links`), merged in that order on 2026-12-09, followed by
 #5 (`docs/function-comments`), which adds a comment to every function those
-three changed. Next work starts from the "Next steps" list below.
+three changed. Batch 4 follows on `fix/review-followup`. Next work starts from
+the "Next steps" list below.
 
 Before updating a deployment to this `main`: set a real `SECRET_KEY` in
 `backend/.env`, or the backend will not start (see batch 2, item 1).
@@ -70,6 +71,29 @@ the empty Alembic migration file, the frontend lockfile, CI.
    too long for a URL gets no link.
 4. `tests/test_medication_links.py` covers 1–3 without a database; CI runs it.
 
+## Done (batch 4, branch `fix/review-followup`)
+
+Findings of a second review, made on 2026-12-25 over the code merged in #2–#5.
+
+1. The medication list and the scan dialog share one query
+   (`useHouseholdMedications`), which loads every page. Before, a scan cut the
+   list back to the first 50.
+2. The frontend container runs `npm install` when it starts, so its old
+   `node_modules` volume gets the packages an update adds. CI checks this.
+3. Signing out wins over a token refresh that is still running, and an old
+   refresh does not touch a newer session (`frontend/src/lib/api.ts`).
+4. Prices are cached per store. A store that gave no price is asked again.
+5. The scrapers have their own threads and stop at the 25 s limit
+   (`services/store_prices.py`, `backend/utils/anc.py`, `apteka.py`).
+6. `setup.sh` refuses a missing, empty or example `SECRET_KEY`, and reports
+   success only when the backend answers.
+7. Access tokens last 30 minutes unless `backend/.env` says otherwise (the
+   default was a year). Tokens issued before keep their own expiry time; a new
+   `SECRET_KEY` ends them.
+8. The instruction viewer keeps the instruction inside its box.
+9. `tests/test_store_price_lookups.py` covers 4 and 5,
+   `tests/test_setup_script.py` covers 6; CI runs both.
+
 ## Proposed, not confirmed by the user
 
 - Keep Celery + Redis (expiry reminders will need a scheduler); fix the task
@@ -99,6 +123,11 @@ Ops (found while verifying)
       path without the slash, and the redirect has no port because nginx
       passes `Host $host`. Post to the path without the slash, or pass
       `$http_host`.
+
+- [ ] `alembic upgrade head` fails on an empty database: revision `1238702f085a`
+      changes `household_members`, which no earlier revision creates. The app
+      works because `init_db` creates the tables at start-up, so `setup.sh`
+      prints the error and carries on. Repair the chain, or stop using it.
 
 Logic
 - [ ] Expiry dates (column, form, badges, sort/filter); decide packs vs one row per name.
