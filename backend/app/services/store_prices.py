@@ -4,15 +4,18 @@ Store price service for integrating pharmacy scrapers.
 The scrapers in backend/utils use the blocking `requests` library, so each one
 runs in a worker thread. Calling them directly from an async handler would
 block the event loop and freeze the whole API until the pharmacy site answers.
+The threads are the scrapers' own: asyncio's default pool also resolves host
+names, so slow pharmacy sites would hold up new database connections there.
 """
 import asyncio
 import importlib.util
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Callable, Dict, List, Tuple
+from typing import Callable, Dict, Tuple
 from urllib.parse import quote
 
 from app.schemas.store_prices import StorePrice, StorePricesResponse
@@ -22,14 +25,21 @@ logger = logging.getLogger(__name__)
 UTILS_DIR = Path(__file__).resolve().parents[2] / "utils"
 
 # Upper bound for one store. The scrapers make several requests of up to 10 s
-# each, with pauses between them.
+# each, with pauses between them. A running thread cannot be stopped from
+# outside, so the scrapers also get this limit as a deadline and start no
+# request after it.
 STORE_TIMEOUT_SECONDS = 25.0
 
-# Prices are cached per medication name so that opening the same card again
-# does not scrape four sites again.
+# Enough for four medications at a time; further lookups wait for a free thread
+SCRAPER_THREADS = 16
+_scraper_pool = ThreadPoolExecutor(max_workers=SCRAPER_THREADS, thread_name_prefix="store-prices")
+
+# Prices are cached per store and medication name, so that opening the same card
+# again does not scrape the sites again. Each entry holds the time it expires,
+# the price, and when it was fetched.
 CACHE_TTL_SECONDS = 10 * 60
-CACHE_MAX_ENTRIES = 500
-_price_cache: Dict[str, Tuple[float, List[StorePrice], str]] = {}
+CACHE_MAX_ENTRIES = 2000
+_price_cache: Dict[Tuple[str, str], Tuple[float, StorePrice, datetime]] = {}
 
 
 @lru_cache(maxsize=None)
@@ -50,8 +60,11 @@ def _error_price(store_name: str) -> StorePrice:
     return StorePrice(store_name=store_name, price=None, currency="грн", link=None, status="error")
 
 
-def _fetch_apteka911(medication_name: str) -> StorePrice:
-    """Blocking lookup on Apteka 911: the first matching price and its product link."""
+def _fetch_apteka911(medication_name: str, deadline: float) -> StorePrice:
+    """Blocking lookup on Apteka 911: the first matching price and its product link.
+
+    Sends a single request, so there is nothing to cut short at the deadline.
+    """
     parser = _load_scraper("911.py").Apteka911Parser()
     result = parser.get_price_and_link(medication_name)
 
@@ -64,9 +77,9 @@ def _fetch_apteka911(medication_name: str) -> StorePrice:
     )
 
 
-def _fetch_anc(medication_name: str) -> StorePrice:
+def _fetch_anc(medication_name: str, deadline: float) -> StorePrice:
     """Blocking lookup on ANC: the lowest listed price and the first product's link."""
-    parser = _load_scraper("anc.py").AncParser()
+    parser = _load_scraper("anc.py").AncParser(deadline=deadline)
     result = parser.parse_medicine(medication_name, debug=False)
 
     price = None
@@ -103,8 +116,11 @@ def _fetch_anc(medication_name: str) -> StorePrice:
     )
 
 
-def _fetch_tabletki(medication_name: str) -> StorePrice:
-    """Blocking lookup on Tabletki.ua: the first price and a link to the search page."""
+def _fetch_tabletki(medication_name: str, deadline: float) -> StorePrice:
+    """Blocking lookup on Tabletki.ua: the first price and a link to the search page.
+
+    Sends a single request, so there is nothing to cut short at the deadline.
+    """
     parser = _load_scraper("tabletki.py").TabletkiParser()
     price = parser.get_first_price(medication_name)
 
@@ -117,9 +133,9 @@ def _fetch_tabletki(medication_name: str) -> StorePrice:
     )
 
 
-def _fetch_apteka(medication_name: str) -> StorePrice:
+def _fetch_apteka(medication_name: str, deadline: float) -> StorePrice:
     """Blocking lookup on Apteka.net.ua: the lowest price and the first medicine's page."""
-    scraper = _load_scraper("apteka.py").AptekaScraper()
+    scraper = _load_scraper("apteka.py").AptekaScraper(deadline=deadline)
     result = scraper.scrape_medicine(medication_name)
 
     price = result.get('lowest_price')
@@ -165,15 +181,26 @@ class StorePriceService:
     async def _run(
         self,
         store_name: str,
-        fetch: Callable[[str], StorePrice],
+        fetch: Callable[[str, float], StorePrice],
         medication_name: str
     ) -> StorePrice:
-        """Run one blocking scraper in a thread, with a time limit."""
+        """Run one blocking scraper in a thread, with a time limit.
+
+        A lookup still waiting for a thread when the time is up never starts.
+        """
+        deadline = time.monotonic() + STORE_TIMEOUT_SECONDS
         try:
-            return await asyncio.wait_for(
-                asyncio.to_thread(fetch, medication_name),
+            price = await asyncio.wait_for(
+                asyncio.get_running_loop().run_in_executor(
+                    _scraper_pool, fetch, medication_name, deadline
+                ),
                 timeout=STORE_TIMEOUT_SECONDS
             )
+            # A scraper that ran out of time returns no price. That is a
+            # timeout, not proof that the store does not have the medicine.
+            if price.status == "success" or time.monotonic() < deadline:
+                return price
+            logger.warning("%s price lookup ran out of time for %r", store_name, medication_name)
         except asyncio.TimeoutError:
             logger.warning("%s price lookup timed out for %r", store_name, medication_name)
         except Exception as e:
@@ -197,32 +224,43 @@ class StorePriceService:
         return await self._run("Apteka.net.ua", _fetch_apteka, medication_name)
 
     async def get_all_store_prices(self, medication_id: int, medication_name: str) -> StorePricesResponse:
-        """Get prices from all stores concurrently, using the cache when it is fresh"""
-        cache_key = medication_name.strip().lower()
-        cached = _price_cache.get(cache_key)
-        if cached and cached[0] > time.monotonic():
-            _, stores, last_updated = cached
-        else:
-            stores = list(await asyncio.gather(
-                self.get_apteka911_price(medication_name),
-                self.get_anc_price(medication_name),
-                self.get_tabletki_price(medication_name),
-                self.get_apteka_price(medication_name)
-            ))
-            last_updated = datetime.now(timezone.utc).isoformat()
+        """Get prices from all stores concurrently, using cached prices where they are fresh"""
+        lookups = {
+            "apteka911": self.get_apteka911_price,
+            "anc": self.get_anc_price,
+            "tabletki": self.get_tabletki_price,
+            "apteka": self.get_apteka_price,
+        }
+        name_key = medication_name.strip().lower()
 
-            # Cache only useful results, so a network outage is not remembered
-            if any(store.status == "success" for store in stores):
+        # Price and fetch time of each store, from the cache or from its site
+        results: Dict[str, Tuple[StorePrice, datetime]] = {}
+        for store in lookups:
+            cached = _price_cache.get((store, name_key))
+            if cached and cached[0] > time.monotonic():
+                results[store] = cached[1:]
+
+        missing = [store for store in lookups if store not in results]
+        fetched = await asyncio.gather(*(lookups[store](medication_name) for store in missing))
+        fetched_at = datetime.now(timezone.utc)
+        results.update({store: (price, fetched_at) for store, price in zip(missing, fetched)})
+
+        # Only prices are cached. A store without one is asked again next time,
+        # so a site that was down for a moment is not remembered that way.
+        for store, price in zip(missing, fetched):
+            if price.status == "success":
                 if len(_price_cache) >= CACHE_MAX_ENTRIES:
                     _price_cache.clear()
-                _price_cache[cache_key] = (
-                    time.monotonic() + CACHE_TTL_SECONDS, stores, last_updated
+                _price_cache[(store, name_key)] = (
+                    time.monotonic() + CACHE_TTL_SECONDS, price, fetched_at
                 )
 
+        stores = [results[store][0] for store in lookups]
         return StorePricesResponse(
             medication_id=medication_id,
             medication_name=medication_name,
             stores=stores,
             total_stores=len(stores),
-            last_updated=last_updated
+            # The oldest price shown, so none is presented as newer than it is
+            last_updated=min(at for _, at in results.values()).isoformat()
         )

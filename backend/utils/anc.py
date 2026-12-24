@@ -4,12 +4,23 @@ Parser for anc.ua pharmacy website
 Searches for medicine using API and extracts prices
 """
 
+import time
+
 import requests
-from typing import Dict
+from typing import Dict, Optional
+
+REQUEST_TIMEOUT_SECONDS = 10
+RETRY_PAUSE_SECONDS = 2
 
 
 class AncParser:
-    def __init__(self):
+    def __init__(self, deadline: Optional[float] = None):
+        """
+        Args:
+            deadline: time.monotonic() value after which no request or retry is
+                started; None means no limit
+        """
+        self.deadline = deadline
         self.base_url = "https://anc.ua"
         self.api_url = "https://anc.ua/productbrowser/v3/ua/search/query"  # API endpoint
         self.session = requests.Session()
@@ -32,6 +43,28 @@ class AncParser:
         })
         # Disable SSL verification if needed (not recommended for production)
         self.session.verify = False
+
+    def _request_timeout(self) -> float:
+        """Seconds the next request may take: at most 10, less near the deadline"""
+        if self.deadline is None:
+            return REQUEST_TIMEOUT_SECONDS
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise requests.Timeout("No time left for another request")
+        return min(REQUEST_TIMEOUT_SECONDS, remaining)
+
+    def _may_retry(self, attempt: int, max_retries: int) -> bool:
+        """Whether an attempt and time for it are left"""
+        if attempt >= max_retries - 1:
+            return False
+        return self.deadline is None or time.monotonic() < self.deadline
+
+    def _pause_before_retry(self) -> None:
+        """Wait 2 seconds, or until the deadline if that is sooner"""
+        pause = RETRY_PAUSE_SECONDS
+        if self.deadline is not None:
+            pause = max(0, min(pause, self.deadline - time.monotonic()))
+        time.sleep(pause)
 
     def search_medicine_api(self, medicine_name: str, city_id: int = 5, debug: bool = False, max_retries: int = 3) -> Dict:
         """
@@ -80,11 +113,11 @@ class AncParser:
                 
                 # Get base page to establish session cookies
                 try:
-                    self.session.get(self.base_url, timeout=10)
+                    self.session.get(self.base_url, timeout=self._request_timeout())
                 except:
                     pass  # Continue even if base page fails
                 
-                response = self.session.post(self.api_url, json=payload, timeout=10)
+                response = self.session.post(self.api_url, json=payload, timeout=self._request_timeout())
                 if debug:
                     print(f"Response status: {response.status_code}")
                     print(f"Response headers: {dict(response.headers)}")
@@ -96,10 +129,9 @@ class AncParser:
                 if not response.content or len(response.content.strip()) == 0:
                     error_msg = "Empty response from server"
                     print(f"Error: {error_msg}")
-                    if attempt < max_retries - 1:
-                        print(f"Retrying in 2 seconds...")
-                        import time
-                        time.sleep(2)
+                    if self._may_retry(attempt, max_retries):
+                        print("Retrying...")
+                        self._pause_before_retry()
                         continue
                     else:
                         raise ValueError(error_msg)
@@ -116,10 +148,9 @@ class AncParser:
                     print(f"Response content length: {len(response.content)}")
                     print(f"Response text (first 1000 chars): {response.text[:1000]}")
                     
-                    if attempt < max_retries - 1:
-                        print(f"Retrying in 2 seconds...")
-                        import time
-                        time.sleep(2)
+                    if self._may_retry(attempt, max_retries):
+                        print("Retrying...")
+                        self._pause_before_retry()
                         continue
                     else:
                         raise
@@ -318,10 +349,9 @@ class AncParser:
                 
             except requests.RequestException as e:
                 print(f"API request error: {e}")
-                if attempt < max_retries - 1:
-                    print(f"Retrying in 2 seconds...")
-                    import time
-                    time.sleep(2)
+                if self._may_retry(attempt, max_retries):
+                    print("Retrying...")
+                    self._pause_before_retry()
                     continue
                 else:
                     return {
@@ -334,10 +364,9 @@ class AncParser:
                     }
             except Exception as e:
                 print(f"Unexpected API error: {e}")
-                if attempt < max_retries - 1:
-                    print(f"Retrying in 2 seconds...")
-                    import time
-                    time.sleep(2)
+                if self._may_retry(attempt, max_retries):
+                    print("Retrying...")
+                    self._pause_before_retry()
                     continue
                 else:
                     return {
@@ -358,7 +387,7 @@ class AncParser:
             if debug:
                 print(f"Fetching prices from brand page: {brand_url}")
             
-            response = self.session.get(brand_url, timeout=10)
+            response = self.session.get(brand_url, timeout=self._request_timeout())
             response.raise_for_status()
             
             # Parse HTML to find prices
