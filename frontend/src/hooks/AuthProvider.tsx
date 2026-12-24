@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo } from 'react'
+import { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../lib/api'
 import { User, LoginForm, RegisterForm } from '../types'
@@ -23,6 +23,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isInitialized, setIsInitialized] = useState(false)
   const [hasToken, setHasToken] = useState(false)
   const queryClient = useQueryClient()
+  // Settles when the server has handled the last sign-out
+  const signOutRequest = useRef<Promise<unknown>>(Promise.resolve())
 
   // Stable function for fetching current user
   const fetchCurrentUser = useCallback(async () => {
@@ -100,6 +102,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginMutation = useMutation({
     mutationFn: async (credentials: LoginForm) => {
+      // A sign-out that reached the server after this sign-in would end it too
+      await signOutRequest.current
       const response = await api.post('/auth/login', credentials, {
         headers: { 'X-Login-Request': 'true' }
       })
@@ -149,7 +153,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await registerMutation.mutateAsync(userData)
   }, [registerMutation])
 
+  // Sign out here at once, and tell the server to end the user's tokens
   const logout = useCallback(() => {
+    const refreshToken = safariStorage.getItem('refresh_token')
+    if (refreshToken) {
+      // Signing out must also work offline, so a failure is only logged. The
+      // tokens are gone from this browser then, but run until they expire.
+      signOutRequest.current = api
+        .post('/auth/logout', { refresh_token: refreshToken }, { timeout: 5000 })
+        .catch((error) => console.warn('The server did not confirm the sign-out:', error))
+    }
     safariStorage.removeItem('access_token')
     safariStorage.removeItem('refresh_token')
     setUser(null)

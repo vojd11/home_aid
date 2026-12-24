@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.db.database import get_db
 from app.models.user import User
 from app.schemas.auth import TokenData
-from app.services.auth import ACCESS_TOKEN_TYPE
+from app.services.auth import ACCESS_TOKEN_TYPE, token_version_matches
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
@@ -37,7 +37,8 @@ async def get_current_user(
         raise credentials_exception
     
     user = await db.get(User, token_data.user_id)
-    if user is None:
+    # Signing out ends the access tokens too, not only the refresh tokens
+    if user is None or not token_version_matches(payload, user):
         raise credentials_exception
     return user
 
