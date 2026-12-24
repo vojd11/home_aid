@@ -5,6 +5,7 @@ MHT files are web archive format that contains HTML content with embedded resour
 
 import asyncio
 import email
+import email.message
 import email.parser
 import logging
 import re
@@ -26,6 +27,9 @@ TRUSTED_INSTRUCTION_HOSTS = frozenset({
 
 # The registry answers its http:// links with a redirect to https://
 MAX_REDIRECTS = 3
+
+# Transfer encodings that leave a part as it is ("" when none is given)
+PLAIN_TRANSFER_ENCODINGS = frozenset({"", "7bit", "8bit", "binary"})
 
 
 class UntrustedURLError(ValueError):
@@ -280,17 +284,13 @@ class MHTParser:
 
             content = await self._download(url)
 
-            # Detect encoding
-            detected_encoding = chardet.detect(content)
-            encoding = detected_encoding.get('encoding', 'utf-8')
-            
-            # Parse MHT content
-            parsed_data = await self._parse_mht_content(content, encoding)
+            # Parsing a large file takes a second or more. In a thread it does not
+            # hold up the event loop, and with it every other request.
+            parsed_data = await asyncio.to_thread(self._parse_file, content)
             
             return {
                 "success": True,
                 "url": url,
-                "encoding": encoding,
                 **parsed_data
             }
             
@@ -319,7 +319,39 @@ class MHTParser:
                 "error": f"Processing error: {str(e)}"
             }
     
-    async def _parse_mht_content(self, content: bytes, encoding: str) -> Dict[str, Any]:
+    def _parse_file(self, content: bytes) -> Dict[str, Any]:
+        """
+        Detect the encoding of a downloaded file and parse it.
+
+        Slow, blocking work: call it in a worker thread.
+        """
+        detected_encoding = chardet.detect(content)
+        encoding = detected_encoding.get('encoding', 'utf-8')
+
+        return {"encoding": encoding, **self._parse_mht_content(content, encoding)}
+
+    def _part_html(self, part: email.message.Message, encoding: str) -> str:
+        """
+        Return the HTML of one message part as text.
+
+        Args:
+            part: A text/html part of a message parsed from text
+            encoding: Encoding the whole file was decoded with; used for an
+                encoded part that names no charset
+        """
+        transfer_encoding = str(part.get('Content-Transfer-Encoding', '')).strip().lower()
+        if transfer_encoding in PLAIN_TRANSFER_ENCODINGS:
+            # Already text: it was decoded together with the file. Asking for the
+            # bytes again (decode=True) would drop characters such as µ, ° and ±
+            # from a UTF-8 part, and turn a dose of "5 µg" into "5 g".
+            return part.get_payload()
+
+        payload = part.get_payload(decode=True)
+        if not payload:
+            return ""
+        return payload.decode(part.get_content_charset() or encoding, errors='ignore')
+
+    def _parse_mht_content(self, content: bytes, encoding: str) -> Dict[str, Any]:
         """
         Parse the MHT file content using email parser.
         
@@ -345,22 +377,17 @@ class MHTParser:
                 for part in msg.walk():
                     content_type = part.get_content_type()
                     if content_type == 'text/html':
-                        charset = part.get_content_charset() or encoding
-                        html_part = part.get_payload(decode=True)
-                        if html_part:
-                            html_content = html_part.decode(charset, errors='ignore')
+                        html_content = self._part_html(part, encoding)
+                        if html_content:
                             break
             else:
                 # Single part message
                 if msg.get_content_type() == 'text/html':
-                    charset = msg.get_content_charset() or encoding
-                    payload = msg.get_payload(decode=True)
-                    if payload:
-                        html_content = payload.decode(charset, errors='ignore')
+                    html_content = self._part_html(msg, encoding)
             
             # If no HTML found, try to extract from raw content
             if not html_content:
-                html_content = await self._extract_html_from_raw(content_str)
+                html_content = self._extract_html_from_raw(content_str)
             
             # Parse HTML and extract title and clean content
             if html_content:
@@ -410,7 +437,7 @@ class MHTParser:
             logger.error(f"Error parsing MHT content: {str(e)}")
             raise
     
-    async def _extract_html_from_raw(self, content: str) -> str:
+    def _extract_html_from_raw(self, content: str) -> str:
         """
         Fallback method to extract HTML from raw MHT content.
         """
